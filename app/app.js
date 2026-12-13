@@ -174,6 +174,7 @@
         actions.innerHTML =
           t.state === 'busy' ? `<button type="button" class="ms-btn" data-act="stop-load">Stop for now</button>` :
           t.state === 'paused' ? `<button type="button" class="ms-btn ms-btn-primary" data-act="load" disabled data-part="resume">Continue in ${t.retryAfter} s</button><button type="button" class="ms-btn" data-act="stop-load">Show what's loaded</button>` :
+          t.state === 'stopped' ? `<button type="button" class="ms-btn ms-btn-primary" data-act="load">Continue</button><button type="button" class="ms-btn" data-act="stop-load">Show what's loaded</button>` :
           t.state === 'error' ? `<button type="button" class="ms-btn ms-btn-primary" data-act="load">Try again</button><button type="button" class="ms-btn" data-act="stop-load">Back</button>` :
           `<button type="button" class="ms-btn ms-btn-primary" data-act="stop-load">Show my stats</button>`;
         if (t.state === 'paused') {

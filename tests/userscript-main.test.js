@@ -113,7 +113,7 @@ test('the button opens an overlay in a shadow root, with the CSS, and mounts the
   const style = ov.shadowRoot.find(n => n.tagName === 'STYLE');
   assert.match(style.textContent, /\.ms-root\{color:red\}/);
   assert.equal(mounts.length, 1);
-  assert.equal(mounts[0].el.className, 'ms-root');
+  assert.equal(mounts[0].el.className, 'ms-mount');
   for (const k of ['rows', 'load', 'sample', 'boundaries', 'clear', 'close']) assert.equal(typeof mounts[0].host[k], 'function', k);
   assert.equal(launcher(win), undefined, 'button hidden while open');
 });

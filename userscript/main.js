@@ -169,7 +169,7 @@
       const frame = doc.createElement('div'), mount = doc.createElement('div'), x = doc.createElement('button');
       frame.className = 'ms-overlay';
       frame.setAttribute('role', 'dialog'); frame.setAttribute('aria-modal', 'true'); frame.setAttribute('aria-label', 'Meridian Stats');
-      mount.className = 'ms-root';
+      mount.className = 'ms-mount';
       x.className = 'ms-shell-close'; x.setAttribute('type', 'button'); x.setAttribute('aria-label', 'Close'); x.textContent = '×';
       x.addEventListener('click', close);
       frame.appendChild(mount); shadow.appendChild(style); shadow.appendChild(frame); shadow.appendChild(x);

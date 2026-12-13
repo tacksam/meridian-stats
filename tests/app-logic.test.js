@@ -150,10 +150,14 @@ test('progress turns into plain words', () => {
   const games = L.progressText({phase: 'games', gamesFound: 200, gamesChecked: 50, roundsAdded: 240, skipped: 2, failed: 0});
   assert.equal(games.fraction, 0.25);
   assert.equal(games.detail, '50 games of 200 read · 240 new rounds · 2 skipped');
-  const paused = L.progressText({phase: 'paused', gamesFound: 10, gamesChecked: 4, retryAfter: 29.2});
+  const now = Date.UTC(2026, 0, 1);
+  const paused = L.progressText({phase: 'paused', gamesFound: 10, gamesChecked: 4, retryAfter: now + 29200}, now);
   assert.equal(paused.state, 'paused');
   assert.equal(paused.retryAfter, 30);
-  assert.equal(L.progressText({phase: 'paused'}).retryAfter, 60);
+  const stopped = L.progressText({phase: 'paused', retryAfter: 0}, now);
+  assert.equal(stopped.state, 'stopped');
+  assert.equal(stopped.retryAfter, 0);
+  assert.equal(L.progressText({phase: 'paused', retryAfter: now - 5000}, now).state, 'stopped');
   assert.equal(L.progressText({phase: 'error', error: 'HTTP 401: sign in'}).title, 'Please sign in to GeoGuessr');
   assert.equal(L.progressText({phase: 'done', roundsAdded: 0}).title, 'Done: you are up to date');
   assert.equal(L.progressText({phase: 'done', roundsAdded: 1}).title, 'Done: 1 new round added');

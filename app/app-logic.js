@@ -230,7 +230,7 @@
   // ---- Loading progress ---------------------------------------------------
 
   // Progress (from history.run) to plain words and a bar fraction (null = still counting).
-  function progressText(p) {
+  function progressText(p, now = Date.now()) {
     if (!p) return {title: 'Starting…', detail: '', fraction: null, state: 'busy'};
     const found = p.gamesFound || 0, checked = p.gamesChecked || 0;
     const counts = `${plural(checked, 'game')} of ${fmt(found)} read · ${plural(p.roundsAdded || 0, 'new round')}` +
@@ -242,9 +242,13 @@
       case 'done': return {title: p.roundsAdded ? `Done: ${plural(p.roundsAdded, 'new round')} added` : 'Done: you are up to date',
         detail: counts, fraction: 1, state: 'done'};
       case 'paused': {
-        const wait = num(p.retryAfter) ? Math.ceil(p.retryAfter) : 60;
-        return {title: 'Paused: GeoGuessr asked us to slow down', detail: `${counts}. You can continue in ${wait} s; nothing read so far is lost.`,
-          fraction: found ? checked / found : null, state: 'paused', retryAfter: wait};
+        // retryAfter is a time (ms since 1970) from core/history.js; 0 or past means the
+        // run was stopped by the player and can continue at once.
+        const left = num(p.retryAfter) && p.retryAfter > 0 ? Math.ceil((p.retryAfter - now) / 1000) : 0;
+        if (left <= 0) return {title: 'Paused', detail: `${counts}. Nothing read so far is lost; continue any time.`,
+          fraction: found ? checked / found : null, state: 'stopped', retryAfter: 0};
+        return {title: 'Paused: GeoGuessr asked us to slow down', detail: `${counts}. You can continue in ${left} s; nothing read so far is lost.`,
+          fraction: found ? checked / found : null, state: 'paused', retryAfter: left};
       }
       case 'error': {
         const msg = String(p.error || 'Something went wrong');
