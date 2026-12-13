@@ -1,0 +1,13 @@
+{
+  "name": "meridian-stats",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Load your GeoGuessr history and see where and why you lose points. Runs in your browser; nothing is uploaded.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/",
+    "build": "node scripts/build.js",
+    "sample": "node demo/make-sample.js",
+    "demo": "node scripts/serve.js"
+  }
+}
