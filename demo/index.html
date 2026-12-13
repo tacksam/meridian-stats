@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meridian Stats · demo</title>
+  <meta name="description" content="Try Meridian Stats with sample data: see where a GeoGuessr player loses points. Runs in your browser.">
+  <link rel="stylesheet" href="../app/app.css">
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0f14; }
+    #app { min-height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="../core/stats-core.js"></script>
+  <!-- At integration, ../core/store.js goes here (track A); demo.js uses MeridianStats.store.memory() when it is loaded. -->
+  <script src="../app/app-logic.js"></script>
+  <script src="../app/app-map.js"></script>
+  <script src="../app/app.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>
