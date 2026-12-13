@@ -1,0 +1,36 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Bundle is valid JavaScript
+        run: |
+          sed '1,/^\/\/ ==\/UserScript==$/d' dist/meridian-stats.user.js > "$RUNNER_TEMP/bundle.js"
+          node --check "$RUNNER_TEMP/bundle.js"
+      - name: Rebuild is identical
+        run: |
+          cp dist/meridian-stats.user.js "$RUNNER_TEMP/first.user.js"
+          rm -rf dist
+          npm run build
+          cmp "$RUNNER_TEMP/first.user.js" dist/meridian-stats.user.js
+          sha256sum dist/meridian-stats.user.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meridian-stats.user.js
+          path: dist/meridian-stats.user.js
