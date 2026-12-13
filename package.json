@@ -5,7 +5,7 @@
   "license": "MIT",
   "description": "Load your GeoGuessr history and see where and why you lose points. Runs in your browser; nothing is uploaded.",
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/",
+    "test": "node --test --test-concurrency=1",
     "build": "node scripts/build.js",
     "sample": "node demo/make-sample.js",
     "demo": "node scripts/serve.js"
