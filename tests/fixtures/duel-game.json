@@ -1,0 +1,28 @@
+{
+  "gameId": "duelGameC0001",
+  "status": "Finished",
+  "options": {
+    "isTeamDuels": false,
+    "map": {"slug": "map-world-duels-0001", "name": "Synthetic Duels"},
+    "movementOptions": {"forbidMoving": true, "forbidRotating": false, "forbidZooming": false}
+  },
+  "teams": [
+    {"id": "team-red-0001", "players": [{"playerId": "viewer-0001", "guesses": [
+      {"roundNumber": 1, "lat": 64.0, "lng": -21.0, "distance": 60000, "score": 4600, "created": "2026-02-01T12:00:25.000Z"},
+      {"roundNumber": 2, "lat": 0, "lng": -150, "distance": 9000000, "score": 3, "created": "2026-02-01T12:02:40.000Z"}
+    ]}]},
+    {"id": "team-blue-0001", "players": [{"playerId": "opponent-0001", "guesses": [
+      {"roundNumber": 1, "lat": 60.17, "lng": 24.94, "distance": 2300000, "score": 800, "created": "2026-02-01T12:00:30.000Z"},
+      {"roundNumber": 2, "lat": 41.0, "lng": -100.0, "distance": 7000000, "score": 40, "created": "2026-02-01T12:02:30.000Z"},
+      {"roundNumber": 3, "lat": -33.9, "lng": 18.4, "distance": 5000, "score": 4990, "created": "2026-02-01T12:04:10.000Z"}
+    ]}]}
+  ],
+  "rounds": [
+    {"roundNumber": 1, "startTime": "2026-02-01T12:00:00.000Z", "endTime": "2026-02-01T12:00:45.000Z",
+     "panorama": {"panoId": "pano-c-0001", "lat": 64.1, "lng": -21.9, "countryCode": "is", "heading": 12, "pitch": 3, "zoom": 0}},
+    {"roundNumber": 2, "startTime": "2026-02-01T12:02:00.000Z", "endTime": "2026-02-01T12:02:45.000Z",
+     "panorama": {"panoId": "pano-c-0002", "lat": -17.8, "lng": 178.0, "heading": 0, "pitch": 0, "zoom": 0}},
+    {"roundNumber": 3, "startTime": "2026-02-01T12:04:00.000Z", "endTime": "2026-02-01T12:04:45.000Z",
+     "panorama": {"panoId": "pano-c-0003", "lat": -33.92, "lng": 18.42, "countryCode": "ZA", "heading": 0, "pitch": 0, "zoom": 0}}
+  ]
+}

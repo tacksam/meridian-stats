@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"type": 11, "time": "2026-02-20T10:00:00.000Z", "payload": {"gameId": "duelFeed0002", "gameMode": "Duels"}},
+    {"type": 9, "time": "2026-02-19T10:00:00.000Z", "payload": "{\"gameId\":\"duelFeed0003\",\"gameMode\":\"Duels\"}"},
+    {"type": 2, "time": "2026-02-18T10:00:00.000Z", "payload": {"challengeToken": "chgFeed0002", "gameMode": "Standard"}}
+  ],
+  "paginationToken": null
+}

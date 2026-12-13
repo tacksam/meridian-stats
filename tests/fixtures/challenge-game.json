@@ -1,0 +1,21 @@
+{
+  "token": "chgGameB0001",
+  "type": "challenge",
+  "mode": "standard",
+  "state": "finished",
+  "gameOptions": {
+    "map": {"id": "map-world-0001", "name": "Synthetic World"},
+    "timeLimit": 0,
+    "movementOptions": {"forbidMoving": true, "forbidRotating": true, "forbidZooming": true}
+  },
+  "rounds": [
+    {"lat": 48.85, "lng": 2.35, "panoId": "pano-b-0001", "heading": 0, "pitch": 0, "zoom": 0, "streakLocationCode": "FR", "startTime": 1767607200000},
+    {"lat": -29.31, "lng": 27.48, "panoId": "pano-b-0002", "heading": 45, "pitch": 0, "zoom": 0, "startTime": 1767607300000}
+  ],
+  "player": {
+    "guesses": [
+      {"lat": 50.85, "lng": 4.35, "timedOut": false, "roundScoreInPoints": 3900, "distanceInMeters": 264000, "time": 12.5},
+      {"lat": -26.2, "lng": 28.05, "timedOut": true, "timedOutWithGuess": true, "roundScoreInPoints": 4100, "time": 0}
+    ]
+  }
+}

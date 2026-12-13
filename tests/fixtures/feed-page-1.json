@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {"type": 1, "time": "2026-03-01T10:00:00.000Z", "payload": "{\"gameToken\":\"clsFeed0001\",\"gameMode\":\"Standard\",\"mapSlug\":\"map-aus-0001\"}"},
+    {"type": 7, "time": "2026-02-28T10:00:00.000Z", "payload": "[{\"type\":1,\"time\":\"2026-02-28T10:00:00.000Z\",\"payload\":{\"gameToken\":\"clsFeed0002\",\"gameMode\":\"Standard\"}},{\"type\":2,\"time\":\"2026-02-28T09:00:00.000Z\",\"payload\":{\"challengeToken\":\"chgFeed0001\",\"gameMode\":\"Standard\"}},{\"type\":1,\"time\":\"2026-02-28T08:00:00.000Z\",\"payload\":{\"gameToken\":\"clsStreak001\",\"gameMode\":\"CountryStreak\"}}]"},
+    {"type": 6, "time": "2026-02-27T10:00:00.000Z", "payload": {"gameId": "duelFeed0001", "gameMode": "Duels"}},
+    {"type": 6, "time": "2026-02-27T09:00:00.000Z", "payload": {"gameId": "teamFeed0001", "gameMode": "TeamDuels"}},
+    {"type": 4, "time": "2026-02-27T08:00:00.000Z", "payload": {"achievement": "synthetic"}},
+    {"type": 1, "time": "2026-02-26T10:00:00.000Z", "payload": "{\"gameToken\":\"clsFeed0001\",\"gameMode\":\"Standard\"}"}
+  ],
+  "paginationToken": "page-token-2"
+}

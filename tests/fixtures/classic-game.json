@@ -1,0 +1,29 @@
+{
+  "token": "clsGameA0001",
+  "type": "standard",
+  "mode": "standard",
+  "state": "finished",
+  "map": "map-aus-0001",
+  "mapName": "Synthetic Australia",
+  "forbidMoving": false,
+  "forbidRotating": false,
+  "forbidZooming": true,
+  "timeLimit": 60,
+  "roundCount": 5,
+  "rounds": [
+    {"lat": -27.47, "lng": 153.02, "panoId": "pano-a-0001", "heading": 90, "pitch": 0, "zoom": 0, "streakLocationCode": "au", "startTime": "2026-01-05T10:00:00.000Z"},
+    {"lat": -33.87, "lng": 151.21, "panoId": "pano-a-0002", "heading": 10, "pitch": 1, "zoom": 0, "startTime": "2026-01-05T10:01:30.000Z"},
+    {"lat": null, "lng": 144.96, "panoId": "pano-a-0003", "heading": 0, "pitch": 0, "zoom": 0, "startTime": "2026-01-05T10:03:00.000Z"},
+    {"lat": -37.81, "lng": 144.96, "panoId": "pano-a-0004", "heading": 0, "pitch": 0, "zoom": 0, "startTime": "2026-01-05T10:04:30.000Z"},
+    {"lat": -12.46, "lng": 130.84, "panoId": "pano-a-0005", "heading": 200, "pitch": -2, "zoom": 1, "startTime": "2026-01-05T10:06:00.000Z"}
+  ],
+  "player": {
+    "guesses": [
+      {"lat": -27.9, "lng": 153.3, "timedOut": false, "timedOutWithGuess": false, "skippedRound": false, "roundScoreInPoints": 4800, "distanceInMeters": 52000, "time": 21},
+      {"lat": 0, "lng": 0, "timedOut": true, "timedOutWithGuess": false, "skippedRound": false, "roundScoreInPoints": 0, "distanceInMeters": 0, "time": 60},
+      {"lat": -30, "lng": 140, "timedOut": false, "roundScoreInPoints": 2000, "distanceInMeters": 1000000, "time": 30},
+      {"lat": -38, "lng": 145, "timedOut": false, "roundScoreInPoints": null, "time": 30},
+      {"lat": -20, "lng": 160, "timedOut": false, "roundScoreInPoints": 120, "time": 44}
+    ]
+  }
+}
