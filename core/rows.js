@@ -27,12 +27,12 @@
     const c = typeof value === 'string' ? value.trim().toUpperCase() : '';
     return CODE.test(c) ? c : '';
   };
-  const asIs = value => value === undefined ? null : value;
+  const validId = value => typeof value === 'string' && ID.test(value);
 
   // Milliseconds since 1970 from a number or an ISO string; null when unusable.
   function time(value) {
     const t = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
-    return Number.isFinite(t) && t > 0 ? Math.round(t) : null;
+    return Number.isFinite(t) && t > 0 && t <= 8640000000000000 ? Math.round(t) : null;
   }
 
   // {lat, lng} from an object carrying lat/lng, or null when either is missing or out of range.
@@ -112,10 +112,10 @@
       noGuess: f.noGuess,
       playedAt: f.playedAt,
       timeSpentMs: f.timeSpentMs,
-      panoramaId: asIs(f.panorama?.panoId ?? f.panorama?.panoramaId),
-      heading: asIs(f.panorama?.heading),
-      pitch: asIs(f.panorama?.pitch),
-      zoom: asIs(f.panorama?.zoom),
+      panoramaId: text(f.panorama?.panoId ?? f.panorama?.panoramaId),
+      heading: numeric(f.panorama?.heading),
+      pitch: numeric(f.panorama?.pitch),
+      zoom: numeric(f.panorama?.zoom),
       challengeId: f.challengeId,
       damage: f.damage
     };
@@ -137,18 +137,21 @@
     return {countryCode: code(out?.countryCode), region: typeof out?.region === 'string' ? out.region : ''};
   }
 
-  // A classic guess that timed out or was skipped without a pin.
-  const classicNoGuess = guess => guess.timedOutWithGuess !== true && (guess.timedOut === true || guess.skippedRound === true);
+  // Discard placeholder coordinates on timeouts without a pin.
+  function guessPoint(guess) {
+    if (guess.noGuess === true || guess.skippedRound === true || (guess.timedOut && !guess.timedOutWithGuess)) return null;
+    return point(guess);
+  }
 
   // Rows for a Classic game (GET /api/v3/games/{token}) or the player's own game in a
   // Challenge (GET /api/v3/challenges/{token}/game).
   async function classicRows(game, {kind = 'classic', challengeId = null, resolve, onDrop} = {}) {
     const drop = reason => { if (typeof onDrop === 'function') onDrop(reason); };
     const token = game?.token;
-    if (!ID.test(token ?? '') || !Array.isArray(game.rounds)) return [];
+    if (!validId(token) || !Array.isArray(game.rounds)) return [];
     const guesses = Array.isArray(game.player?.guesses) ? game.player.guesses : [];
     const ctx = context(game);
-    const challenge = kind === 'challenge' && ID.test(challengeId ?? '') ? challengeId : null;
+    const challenge = kind === 'challenge' && validId(challengeId) ? challengeId : null;
     const rows = [];
     for (let index = 0; index < guesses.length; index++) {
       const round = game.rounds[index], guess = guesses[index];
@@ -158,8 +161,8 @@
       const score = scoreOf(guess.roundScoreInPoints ?? guess.roundScore?.amount);
       if (score === null) { drop('score'); continue; }
 
-      const noGuess = classicNoGuess(guess);
-      const guessedPoint = noGuess ? null : point(guess);
+      const guessedPoint = guessPoint(guess);
+      const noGuess = !guessedPoint;
       const actualReported = code(round.streakLocationCode);
       const actualMeta = await lookup(resolve, actualPoint, actualReported);
       const actualCode = actualReported || actualMeta.countryCode;
@@ -197,11 +200,12 @@
   async function duelRows(game, viewerId, {resolve, onDrop} = {}) {
     const drop = reason => { if (typeof onDrop === 'function') onDrop(reason); };
     const id = game?.gameId;
-    if (!ID.test(id ?? '') || !viewerId || game.options?.isTeamDuels === true) return [];
+    if (!validId(id) || !text(viewerId)) return [];
+    if ([game, game.options, game.gameOptions].some(o => o?.isTeamDuels === true || o?.gameMode === 'TeamDuels')) return [];
     if (!Array.isArray(game.rounds) || !Array.isArray(game.teams) || game.teams.length !== 2) return [];
     if (game.teams.some(team => !Array.isArray(team?.players) || team.players.length !== 1)) return [];
     const mine = game.teams.find(team => team.players[0]?.playerId === viewerId);
-    if (!mine) return [];
+    if (!mine || game.teams.every(team => team.players[0]?.playerId === viewerId)) return [];
     const me = mine.players[0];
     const them = game.teams.find(team => team !== mine).players[0];
     const ctx = context(game);
@@ -220,7 +224,7 @@
       const actualCode = actualReported || actualMeta.countryCode;
       if (!actualCode) { drop('country'); continue; }
 
-      const guessedPoint = point(guess);
+      const guessedPoint = guessPoint(guess);
       const guessedMeta = await lookup(resolve, guessedPoint, '');
       const reported = finite(guess.distance);
       const playedAt = time(round.startTime), guessedAt = time(guess.created);
@@ -229,11 +233,11 @@
       const theirScore = theirs ? scoreOf(theirs.score) : null;
       let opponent = null;
       if (theirs && theirScore !== null) {
-        const theirPoint = point(theirs);
+        const theirPoint = guessPoint(theirs);
         opponent = {
           countryCode: (await lookup(resolve, theirPoint, '')).countryCode,
           score: theirScore,
-          distance: finite(theirs.distance) ?? (theirPoint ? metersBetween(actualPoint, theirPoint) : null)
+          distance: theirPoint ? finite(theirs.distance) ?? metersBetween(actualPoint, theirPoint) : null
         };
       }
       rows.push(makeRow({
@@ -241,7 +245,7 @@
         actualPoint, guessedPoint,
         actualCode, guessedCode: guessedMeta.countryCode,
         actualRegion: actualMeta.region, guessedRegion: guessedMeta.region,
-        distance: reported ?? (guessedPoint ? metersBetween(actualPoint, guessedPoint) : null),
+        distance: guessedPoint ? reported ?? metersBetween(actualPoint, guessedPoint) : null,
         score, noGuess: !guessedPoint,
         playedAt,
         timeSpentMs: playedAt !== null && guessedAt !== null && guessedAt >= playedAt ? guessedAt - playedAt : null,

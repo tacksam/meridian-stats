@@ -37,9 +37,18 @@
       const polygons = geometry.type === 'Polygon' ? [geometry.coordinates]
         : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
       const list = polygons.filter(rings => Array.isArray(rings) && rings.length && rings[0].length >= 4)
-        .map(rings => ({box: ringBox(rings[0]), rings}));
+        .map(rings => {
+          const box = ringBox(rings[0]);
+          // Unsplit dateline rings and their holes share a continuous longitude axis.
+          if (box[2] - box[0] > 180 && rings[0].some(([x, y], i) =>
+            i && Math.abs(y) < 90 && Math.abs(x - rings[0][i - 1][0]) > 180)) {
+            rings = rings.map(r => r.map(([x, y]) => [x < 0 ? x + 360 : x, y]));
+            return {box: ringBox(rings[0]), rings, wrapped: true};
+          }
+          return {box, rings};
+        });
       if (!list.length) continue;
-      const box = Array.isArray(feature.bbox) && feature.bbox.length === 4 ? feature.bbox
+      const box = Array.isArray(feature.bbox) && feature.bbox.length === 4 && feature.bbox[0] <= feature.bbox[2] && !list.some(p => p.wrapped) ? feature.bbox
         : list.reduce((b, p) => [Math.min(b[0], p.box[0]), Math.min(b[1], p.box[1]), Math.max(b[2], p.box[2]), Math.max(b[3], p.box[3])],
           [Infinity, Infinity, -Infinity, -Infinity]);
       out.push({value, box, polygons: list});
@@ -61,12 +70,15 @@
   }
 
   function inPolygon(polygon, x, y) {
+    if (polygon.wrapped && x < 0) x += 360;
     if (!inBox(polygon.box, x, y) || !inRing(polygon.rings[0], x, y)) return false;
     for (let h = 1; h < polygon.rings.length; h++) if (inRing(polygon.rings[h], x, y)) return false;
     return true;
   }
 
-  const contains = (feature, x, y) => inBox(feature.box, x, y) && feature.polygons.some(p => inPolygon(p, x, y));
+  const contains = (feature, x, y) =>
+    (inBox(feature.box, x, y) || (feature.box[2] > 180 && inBox(feature.box, x + 360, y))) &&
+    feature.polygons.some(p => inPolygon(p, x, y));
 
   // Kilometres from (x, y) to the nearest edge of a feature, on a flat projection centred on
   // the point (accurate enough at a 25 km scale). Longitudes are wrapped across 180°.
@@ -81,6 +93,9 @@
           const ax = px(ring[i - 1][0]), ay = (ring[i - 1][1] - y) * ky;
           const bx = px(ring[i][0]), by = (ring[i][1] - y) * ky;
           const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+          // Independently wrapped endpoints can form a fictitious edge
+          // across the query point on the opposite side of the globe.
+          if (Math.abs(dx) > 180 * kx) continue;
           const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
           const d = Math.hypot(ax + t * dx, ay + t * dy);
           if (d < best) best = d;
@@ -109,7 +124,8 @@
   const countryCodeOf = props => code(props.ISO_A2_EH) || code(props.ISO_A2);
 
   function validPoint(p) {
-    const lat = Number(p?.lat), lng = Number(p?.lng);
+    const coordinate = v => typeof v === 'string' && v.trim() ? Number(v) : v;
+    const lat = coordinate(p?.lat), lng = coordinate(p?.lng);
     return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? {lat, lng} : null;
   }
 
@@ -144,7 +160,12 @@
       const p = validPoint(point), cc = code(countryCode);
       if (!p || !cc) return '';
       const list = (await regionIndex()).get(cc);
-      return list ? locate(list, p.lng, p.lat) : '';
+      if (!list) return '';
+      const region = locate(list, p.lng, p.lat);
+      // A neighbouring country's enclave is not a sea pin near the coast.
+      if (region && !list.some(f => contains(f, p.lng, p.lat)) &&
+          (await countryIndex()).some(f => f.value !== cc && contains(f, p.lng, p.lat))) return '';
+      return region;
     }
 
     // {countryCode, region}. GeoGuessr's own code wins when it gives one.

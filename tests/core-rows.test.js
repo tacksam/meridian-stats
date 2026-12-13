@@ -174,3 +174,41 @@ test('stats-core accepts the rows as they are', async () => {
   assert.equal(prepared.rounds.length, all.length, 'no row is filtered out by stats-core');
   assert.equal(S.modeOf(all.at(-1)), S.modeOf({mode: 'duel'}));
 });
+
+test('missing pins and timeout placeholders are not sea guesses or distances', async () => {
+  const classic = fixture('classic-game');
+  classic.player.guesses[0].lng = null;
+  assert.equal((await rows.classicRows(classic, {resolve}))[0].noGuess, true);
+  const duel = fixture('duel-game');
+  for (const team of duel.teams) {
+    const [first, second] = team.players[0].guesses;
+    Object.assign(first, {timedOut: true, lat: 0, lng: 0, score: 0});
+    Object.assign(second, {timedOut: true, timedOutWithGuess: true});
+  }
+  const [a, b] = await rows.duelRows(duel, 'viewer-0001', {resolve});
+  assert.equal(a.noGuess, true);
+  assert.equal(a.distance, null);
+  assert.equal(a.guessedCoordinates, null);
+  assert.deepEqual(a.opponent, {countryCode: '', score: 0, distance: null});
+  assert.equal(b.noGuess, false);
+});
+
+test('reject ambiguous viewer and alternate team flags, match by round not list position', async () => {
+  const duel = fixture('duel-game');
+  duel.teams.reverse();
+  duel.teams[1].players[0].guesses.reverse();
+  assert.equal((await rows.duelRows(duel, 'viewer-0001', {resolve}))[0].score, 4600);
+  for (const extra of [{isTeamDuels: true}, {gameOptions: {isTeamDuels: true}}, {gameMode: 'TeamDuels'}])
+    assert.deepEqual(await rows.duelRows({...duel, ...extra}, 'viewer-0001', {resolve}), []);
+  duel.teams[0].players[0].playerId = 'viewer-0001';
+  assert.deepEqual(await rows.duelRows(duel, 'viewer-0001', {resolve}), []);
+});
+
+test('panorama and token fields cannot smuggle structured account data into rows', async () => {
+  const game = fixture('classic-game');
+  const account = {playerId: 'player-example', nick: 'private'};
+  for (const key of ['panoId', 'heading', 'pitch', 'zoom']) game.rounds[0][key] = account;
+  const [first] = await rows.classicRows(game, {resolve});
+  assert.doesNotMatch(JSON.stringify(first), /player-example|private/);
+  assert.deepEqual(await rows.classicRows({...game, token: ['abc123']}, {resolve}), []);
+});

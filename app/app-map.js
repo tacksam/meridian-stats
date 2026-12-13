@@ -33,12 +33,12 @@
   // Bounds of the rounds with a margin; the world when there are none.
   function bounds(rounds) {
     let s = 90, n = -90, w = 180, e = -180;
-    for (const r of rounds) if (r.lat != null) {
+    for (const r of rounds) if (Number.isFinite(r.lat) && Number.isFinite(r.lng)) {
       s = Math.min(s, r.lat); n = Math.max(n, r.lat); w = Math.min(w, r.lng); e = Math.max(e, r.lng);
     }
     if (s > n) return {s: -58, n: 78, w: -180, e: 180};
     const padLat = Math.max(1.5, (n - s) * 0.08), padLng = Math.max(1.5, (e - w) * 0.08);
-    return {s: Math.max(-85, s - padLat), n: Math.min(85, n + padLat), w: Math.max(-180, w - padLng), e: Math.min(180, e + padLng)};
+    return {s: Math.max(-90, s - padLat), n: Math.min(90, n + padLat), w: Math.max(-180, w - padLng), e: Math.min(180, e + padLng)};
   }
 
   // create({canvas, boundaries(name) → Promise<GeoJSON>, onSpot(spot), onHint(text)})
@@ -48,7 +48,7 @@
 
     function load(name) {
       if (geo[name] || loading[name] || !boundaries) return;
-      loading[name] = Promise.resolve().then(() => boundaries(name))
+      loading[name] = Promise.resolve().then(() => last && boundaries(name))
         .then(g => { geo[name] = (g && g.features) || []; if (last) draw(last); })
         .catch(() => { geo[name] = []; });
     }
@@ -88,7 +88,7 @@
       const regional = vis.e - vis.w <= 110;
       if (regional) load('regions');
 
-      const pts = opts.rounds.filter(r => r.lat != null);
+      const pts = opts.rounds.filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
       const highlight = opts.highlight && opts.highlight.size ? opts.highlight : null;
       const rad = pts.length > 3000 ? 2 : pts.length > 800 ? 2.6 : 3.4;
       if (opts.style === 'dots') {
@@ -121,7 +121,7 @@
       }
       if (highlight) for (const id of highlight) {
         const r = opts.byId.get(id);
-        if (!r || r.lat == null) continue;
+        if (!Number.isFinite(r?.lat) || !Number.isFinite(r.lng)) continue;
         ctx.fillStyle = lossColor(r.lost, 1);
         ctx.beginPath(); ctx.arc(x(r.lng), y(r.lat), rad + 1.6, 0, 7); ctx.fill();
         ctx.strokeStyle = COLORS.mark; ctx.lineWidth = 1; ctx.stroke();
@@ -172,6 +172,7 @@
       draw, redraw,
       resetCursor() { cursor = null; },
       destroy() {
+        last = null;
         clearTimeout(timer);
         canvas.removeEventListener('click', onClick);
         canvas.removeEventListener('keydown', onKey);

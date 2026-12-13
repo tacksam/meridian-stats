@@ -113,3 +113,27 @@ test('point-in-polygon on a synthetic square with a hole', async () => {
   assert.equal(await r2.countryAt({lat: 5, lng: 5}), '', 'deep inside a hole is outside');
   assert.equal(await r2.countryAt({lat: 1, lng: 5}), 'QQ');
 });
+
+test('unsplit dateline polygons with wrapped bounds and holes work on both sides', async () => {
+  const ring = n => [[n,-3],[-n,-3],[-n,3],[n,3],[n,-3]];
+  const feature = {properties: {ISO_A2: 'QQ', country: 'QQ', name: 'East'}, bbox: [178,-3,-178,3],
+    geometry: {type: 'Polygon', coordinates: [ring(178), ring(179).map(([x,y]) => [x,y/3])]}};
+  const r = resolver.create({load: async () => ({features: [feature]})});
+  for (const lng of [178.5, -178.5]) assert.deepEqual(await r.resolve({lat: 0, lng}), {countryCode: 'QQ', region: 'East'});
+  assert.equal(await r.countryAt({lat: 0, lng: 180}), '');
+  assert.equal(await r.countryAt({lat: 0, lng: 0}), '');
+  assert.equal(await r.countryAt({lat: 0, lng: -177.9}), 'QQ');
+});
+
+test('a remote island cannot create a phantom coast through an ocean', async () => {
+  const square = x => [[[x,0],[x+2,0],[x+2,2],[x,2],[x,0]]];
+  const r = resolver.create({load: async () => ({features: [{properties: {ISO_A2: 'QQ'},
+    geometry: {type: 'MultiPolygon', coordinates: [square(-101), square(90)]}}]})});
+  assert.equal(await r.countryAt({lat: 0, lng: 80}), '');
+  for (const lat of [null, '', ' ', false]) assert.equal(await r.countryAt({lat, lng: 91}), '');
+});
+
+test('an enclave does not inherit the nearest region across a national border', async () => {
+  const r = resolver.create({load});
+  assert.equal(await r.regionAt({lat: 43.94, lng: 12.45}, 'IT'), '');
+});

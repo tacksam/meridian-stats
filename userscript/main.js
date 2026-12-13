@@ -16,17 +16,20 @@
 
   // ---- Routes -------------------------------------------------------------
 
-  // Pages with an active round. An optional locale prefix (/de/, /pt-br/) is
-  // allowed before the first segment.
+  // Match whole segments, including localized and nested mode routes.
   const GAME_SEGMENTS = ['game', 'challenge', 'duels', 'team-duels', 'battle-royale', 'live-challenge',
-    'party', 'multiplayer', 'competitive-streak', 'streak', 'streaks', 'bullseye', 'quiz'];
-  const GAME_ROUTE = new RegExp(`^/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:${GAME_SEGMENTS.join('|')})(?:[/?#]|$)`, 'i');
+    'party', 'multiplayer', 'competitive-streak', 'streak', 'streaks', 'bullseye', 'quiz',
+    'play', 'daily-challenge', 'country-streak', 'map-streak', 'singleplayer', 'competitive', 'team-duel', 'duel',
+    'classic', 'explorer', 'city-streaks', 'quickplay', 'challenge-game'];
+  const GAME_ROUTE = new RegExp(`(?:^|/)(?:${GAME_SEGMENTS.join('|')})(?:[/?#]|$)`, 'i');
   // Belt and braces for routes we do not know: a guess map or a panorama on
   // the page means a round is on.
   const GAME_DOM = '[data-qa="guess-map"], [class*="guess-map_"], [data-qa="panorama"], [class*="game-layout_"]';
 
   function isGameRoute(pathname) {
-    return GAME_ROUTE.test(String(pathname || '/'));
+    const path = String(pathname || '/').split(/[?#]/, 1)[0];
+    try { return GAME_ROUTE.test(decodeURIComponent(path)); }
+    catch { return true; }
   }
   function inGame(win = root) {
     if (isGameRoute(win.location && win.location.pathname)) return true;
@@ -36,17 +39,25 @@
 
   // ---- Boundaries (GM_xmlhttpRequest from jsDelivr, cached in the store) ----
 
-  function gmGetJson(url, xhr) {
+  async function gmGetJson(url, xhr, signal, cache) {
+    signal.throwIfAborted();
+    let handle, cancel;
     return new Promise((resolve, reject) => {
+      cancel = () => { reject(signal.reason); handle?.abort?.(); };
+      signal.addEventListener('abort', cancel, {once: true});
       if (typeof xhr !== 'function') { reject(new Error('GM_xmlhttpRequest is not available')); return; }
-      xhr({method: 'GET', url, responseType: 'text', timeout: 60000,
+      handle = xhr({method: 'GET', anonymous: true, redirect: 'error', url, responseType: 'text', timeout: 60000,
         onload: res => {
+          if (signal.aborted) return;
           if (res.status < 200 || res.status >= 300) { reject(new Error(`HTTP ${res.status} for ${url}`)); return; }
-          try { resolve(JSON.parse(res.responseText)); } catch (e) { reject(new Error(`Bad JSON from ${url}`)); }
+          try {
+            const data = JSON.parse(res.responseText);
+            resolve(cache ? cache(res.responseText).then(() => data) : data);
+          } catch (e) { reject(new Error(`Bad JSON from ${url}`)); }
         },
         onerror: () => reject(new Error(`Network error for ${url}`)),
         ontimeout: () => reject(new Error(`Timed out: ${url}`))});
-    });
+    }).finally(() => signal.removeEventListener('abort', cancel));
   }
 
   // ---- Host -------------------------------------------------------------
@@ -55,7 +66,13 @@
   // so the shell works with stubs before the real modules are bundled.
   function createHost(deps) {
     const ms = deps.MS, loads = new Set(), memo = new Map();
-    let storeP = null, resolver = null;
+    const win = deps.win || root;
+    let storeP = null, resolver = null, downloads = new AbortController();
+
+    function guard(signal) {
+      if (inGame(win)) cancelAll();
+      signal.throwIfAborted();
+    }
 
     const store = () => (storeP ||= Promise.resolve().then(() => {
       if (!ms.store || typeof ms.store.open !== 'function') throw new Error('Storage module is missing from this build');
@@ -64,17 +81,24 @@
 
     function boundaries(name) {
       if (!BOUNDARY_NAMES.includes(name)) return Promise.reject(new Error(`Unknown boundaries: ${name}`));
+      const {signal} = downloads;
       if (!memo.has(name)) {
         const key = `boundaries:${name}@${TAG}`;
         const p = store().then(async s => {
+          guard(signal);
           const cached = await s.getState(key);
+          guard(signal);
+          // Keep the wire text, avoiding structured clones of millions of coordinates.
+          if (typeof cached === 'string') return JSON.parse(cached);
           if (cached && typeof cached === 'object') return cached;
-          const data = await gmGetJson(`${DATA_BASE}data/${name}.geojson`, deps.xhr);
-          await s.setState(key, data);
-          return data;
+          return gmGetJson(`${DATA_BASE}data/${name}.geojson`, deps.xhr, signal, async raw => {
+            guard(signal);
+            try { await s.setState(key, raw); } catch { /* Optional cache: keep using the in-memory copy. */ }
+            guard(signal);
+          });
         });
         memo.set(name, p);
-        p.catch(() => memo.delete(name)); // retry next time
+        p.catch(() => { if (memo.get(name) === p) memo.delete(name); }); // retry next time
       }
       return memo.get(name);
     }
@@ -88,16 +112,26 @@
     }
 
     function load({onProgress} = {}) {
+      for (const active of loads) if (!active.signal.aborted) return active;
       const ctrl = new AbortController(), report = p => { if (!ctrl.signal.aborted && onProgress) onProgress(p); };
-      const job = {cancel: () => ctrl.abort()};
+      const job = {signal: ctrl.signal, cancel: () => ctrl.abort()};
       loads.add(job);
-      if (inGame(deps.win || root)) ctrl.abort();
-      const request = (url, init = {}) => deps.fetch(url, {...init, credentials: 'include', signal: init.signal || ctrl.signal});
+      if (downloads.signal.aborted || inGame(win)) ctrl.abort();
+      const request = async (url, init = {}) => {
+        guard(ctrl.signal);
+        return deps.fetch(url, {...init, credentials: 'include', redirect: 'error', signal: ctrl.signal});
+      };
       Promise.resolve().then(async () => {
         if (ctrl.signal.aborted) return;
         if (!ms.history || typeof ms.history.run !== 'function') throw new Error('History module is missing from this build');
         const s = await store(), r = getResolver();
-        return ms.history.run({request, store: s, resolve: (point, reported) => r.resolve(point, reported), report, signal: ctrl.signal});
+        const run = () => {
+          guard(ctrl.signal);
+          const resolve = (point, reported) => { guard(ctrl.signal); return r.resolve(point, reported); };
+          return ms.history.run({request, store: s, resolve, report, signal: ctrl.signal});
+        };
+        // One importer per origin, including quick reopen and multiple tabs.
+        return win.navigator?.locks ? win.navigator.locks.request('meridian-stats-history', {signal: ctrl.signal}, run) : run();
       }).catch(err => {
         if (ctrl.signal.aborted) return;
         report({phase: 'error', gamesFound: 0, gamesChecked: 0, roundsAdded: 0, skipped: 0, failed: 0, retryAfter: null,
@@ -109,13 +143,21 @@
     return {
       rows: () => store().then(s => s.allRows()),
       load,
-      sample: () => gmGetJson(`${DATA_BASE}demo/sample-rounds.json`, deps.xhr),
+      sample: async () => {
+        guard(downloads.signal);
+        return gmGetJson(`${DATA_BASE}demo/sample-rounds.json`, deps.xhr, downloads.signal);
+      },
       boundaries,
-      clear: async () => { cancelAll(); await (await store()).clear(); memo.clear(); },
+      clear: async () => {
+        cancelAll();
+        downloads = new AbortController();
+        memo.clear(); resolver = null;
+        await (await store()).clear();
+      },
       close: () => deps.onClose && deps.onClose(),
       cancelAll
     };
-    function cancelAll() { for (const job of [...loads]) job.cancel(); loads.clear(); }
+    function cancelAll() { downloads.abort(); for (const job of [...loads]) job.cancel(); loads.clear(); }
   }
 
   // ---- DOM: button and overlay -------------------------------------------
@@ -134,7 +176,8 @@
 
   function createShell(win = root, options = {}) {
     const doc = win.document, ms = options.MS || MS;
-    let button = null, overlay = null, mounted = null, host = null, timer = null, later = null;
+    let button = null, overlay = null, mounted = null, host = null, timer = null, observer = null, stopped = false;
+    const restore = [];
 
     function makeHost() {
       return createHost({MS: ms, win, fetch: options.fetch || ((...a) => win.fetch(...a)),
@@ -158,7 +201,7 @@
     function hideButton() { if (button) { button.remove(); button = null; } }
 
     function open() {
-      if (overlay || inGame(win)) return false;
+      if (stopped || overlay || inGame(win)) return false;
       hideButton();
       host = makeHost();
       overlay = doc.createElement('div');
@@ -198,6 +241,7 @@
 
     // Called on every navigation and on a slow poll: in a game, close and hide.
     function check() {
+      if (stopped) return;
       if (inGame(win)) { close(); hideButton(); }
       else if (!overlay) showButton();
     }
@@ -208,15 +252,22 @@
 
     function watchNavigation() {
       const h = win.history;
-      later = () => win.setTimeout(check, 0);
       for (const name of ['pushState', 'replaceState']) {
         const orig = h && h[name];
         if (typeof orig !== 'function' || orig.__meridian) continue;
-        const wrapped = function (...args) { const out = orig.apply(this, args); later(); return out; };
+        const wrapped = function (...args) { const out = orig.apply(this, args); check(); return out; };
         wrapped.__meridian = true;
-        try { h[name] = wrapped; } catch { /* the poll below still catches it */ }
+        try {
+          h[name] = wrapped;
+          restore.push(() => { if (h[name] === wrapped) h[name] = orig; });
+        } catch { /* the poll below still catches it */ }
       }
-      win.addEventListener('popstate', later);
+      win.addEventListener('popstate', check);
+      win.navigation?.addEventListener('currententrychange', check);
+      if (win.MutationObserver) {
+        observer = new win.MutationObserver(() => { if (button || overlay) check(); });
+        observer.observe(doc.documentElement, {subtree: true, childList: true, attributeFilter: ['class', 'data-qa']});
+      }
       // Sandboxed userscript managers may not see the page's own pushState,
       // and some rounds have routes we do not know: a cheap poll of the path
       // and the page keeps the rule anyway.
@@ -224,14 +275,19 @@
     }
 
     function start() {
+      stopped = false;
       doc.addEventListener('keydown', onKey, true);
       watchNavigation();
       check();
     }
     function stop() {
+      stopped = true;
+      observer?.disconnect();
+      for (const undo of restore.splice(0)) undo();
       close(); hideButton();
       doc.removeEventListener('keydown', onKey, true);
-      if (later) win.removeEventListener('popstate', later);
+      win.removeEventListener('popstate', check);
+      win.navigation?.removeEventListener('currententrychange', check);
       if (timer) win.clearInterval(timer);
     }
 

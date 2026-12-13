@@ -49,7 +49,6 @@
   });
   const finished = tx => new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 
@@ -86,7 +85,9 @@
             // so the error is swallowed instead of aborting the whole transaction.
             const req = store.add(row);
             req.onsuccess = () => { added++; };
-            req.onerror = event => { event.preventDefault(); event.stopPropagation(); };
+            req.onerror = event => {
+              if (req.error?.name === 'ConstraintError') { event.preventDefault(); event.stopPropagation(); }
+            };
           }
         });
         return added;

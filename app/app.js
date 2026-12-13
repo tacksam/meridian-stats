@@ -90,6 +90,8 @@
       </div>`;
     }
     function go(screen, tab) {
+      clearTimeout(searchTimer);
+      if (destroyed) return;
       st.screen = screen;
       if (tab) st.tab = tab;
       if (map) { map.destroy(); map = null; }
@@ -147,7 +149,7 @@
         renderLoading(false);
       }
     }
-    let countdown = null;
+    let countdown = null, finishTimer = null;
     function renderLoading(full) {
       if (st.screen !== 'loading') return;
       const t = L.progressText(st.progress);
@@ -185,11 +187,13 @@
             if (--left <= 0) { clearInterval(countdown); b.disabled = false; b.textContent = 'Continue'; } else b.textContent = `Continue in ${left} s`;
           }, 1000);
         }
-        if (t.state === 'done') setTimeout(() => { if (st.screen === 'loading' && st.progress?.phase === 'done') finishLoad(); }, 1200);
+        if (t.state === 'done') finishTimer = setTimeout(() => { if (st.screen === 'loading' && st.progress?.phase === 'done') finishLoad(); }, 1200);
       }
     }
     async function finishLoad() {
-      if (st.loader && st.progress && !['done', 'error', 'paused'].includes(st.progress.phase)) {
+      clearTimeout(finishTimer);
+      if (destroyed || st.screen !== 'loading') return;
+      if (st.loader) {
         try { st.loader.cancel(); } catch { /* already stopped */ }
       }
       st.loader = null;
@@ -276,6 +280,7 @@
     function renderTrend(data) {
       const box = part('trend');
       if (!box) return;
+      st.trendData = data;
       const points = L.trend(S, data), metric = st.overview.metric;
       const value = p => metric === 'score' ? p.meanScore : p.rightCountryRate;
       const shown = points.filter(p => p.n > 0 && value(p) != null);
@@ -314,7 +319,6 @@
       <p class="ms-chart-key"><span class="ms-key-line"></span>${metric === 'score' ? 'Average score' : 'Right country'}<span class="ms-key-bar"></span>Rounds played<span class="ms-key-few"></span>Fewer than 10 rounds</p>
       <details class="ms-details"><summary>Show as a table</summary><div class="ms-table-wrap"><table class="ms-table"><thead><tr><th scope="col">Period</th><th scope="col" class="ms-num">Rounds</th><th scope="col" class="ms-num">Average score</th><th scope="col" class="ms-num">Right country</th></tr></thead>
         <tbody>${points.map(p => `<tr><td>${esc(p.label)}</td><td class="ms-num">${fmt(p.n)}</td><td class="ms-num">${fmt(p.meanScore)}</td><td class="ms-num">${pct(p.rightCountryRate)}</td></tr>`).join('')}</tbody></table></div></details>`;
-      st.trendData = data;
     }
 
     // Mistakes
@@ -402,7 +406,7 @@
         </button></li>`;
       }).join('');
     }
-    const multiCountry = () => new Set(view.rounds.map(r => r.country)).size > 1;
+    const multiCountry = () => view.rounds.some(r => r.country !== view.rounds[0].country);
     function renderMistakeTables() {
       const places = S.places(view).slice(0, 12), mix = S.mixups(view).filter(m => m.n >= 2).slice(0, 15);
       st.mkPlaces = places; st.mkMix = mix;
@@ -505,7 +509,6 @@
     }
     function updateRounds() {
       const s = st.rounds, rounds = chosenRounds(), total = st.dataset.rounds.length;
-      st.chosenRounds = rounds;
       part('rd-count').textContent = rounds.length === total ? `${L.plural(total, 'round')}` : `${fmt(rounds.length)} of ${L.plural(total, 'round')} match`;
       part('rd-chip').innerHTML = s.ids ? `<p class="ms-chip">Showing ${esc(s.idsLabel)} <button type="button" class="ms-chip-x" data-act="clear-ids" aria-label="Show all rounds">${ICONS.close}</button></p>` : '';
       for (const b of el.querySelectorAll('[data-act="export"]')) b.lastChild.textContent = `Export ${b.dataset.value.toUpperCase()}${rounds.length === total ? '' : ` (${fmt(rounds.length)})`}`;
@@ -515,7 +518,7 @@
         : `<div class="ms-empty"><p>No rounds match${s.query ? ` “${esc(s.query)}”` : ''}.</p>${s.query || s.ids || s.mode !== 'all' ? '<button type="button" class="ms-btn ms-btn-small" data-act="reset-rounds">Clear search and filters</button>' : ''}</div>`;
     }
     function download(kind) {
-      const rows = (st.chosenRounds || st.dataset.rounds).map(r => r.row);
+      const rows = chosenRounds().map(r => r.row);
       const text = kind === 'csv' ? L.toCSV(rows) : L.toJSON(rows);
       const blob = new Blob([kind === 'csv' ? '﻿' + text : text], {type: kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/json'});
       const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -585,13 +588,18 @@
         case 'sample': {
           if (st.busy) return;
           st.busy = true; t.setAttribute('aria-busy', 'true'); t.textContent = 'Opening sample…';
-          try { setRows(await host.sample(), true); go('dashboard', 'overview'); part('main').focus({preventScroll: true}); }
-          catch (error) { toast(`Couldn't open the sample: ${error.message || error}`); t.textContent = 'Try with sample data'; }
+          try {
+            const rows = await host.sample();
+            if (destroyed || st.screen !== 'welcome') return;
+            setRows(rows, true); go('dashboard', 'overview'); part('main').focus({preventScroll: true});
+          }
+          catch (error) { if (destroyed) return; toast(`Couldn't open the sample: ${error.message || error}`); t.textContent = 'Try with sample data'; }
           finally { st.busy = false; }
           break;
         }
         case 'exit-sample': {
           const rows = await readStored();
+          if (destroyed || !st.sample || st.screen !== 'dashboard') return;
           if (rows.length) { setRows(rows, false); go('dashboard', 'overview'); } else { setRows([], false); go('welcome'); }
           break;
         }
@@ -642,7 +650,8 @@
         case 'delete-yes': {
           t.disabled = true;
           try {
-            if (st.stored) await host.clear();
+            await host.clear();
+            if (destroyed) return;
             st.stored = 0; st.confirmDelete = false;
             setRows([], false);
             go('welcome');
@@ -664,9 +673,10 @@
     }
     function onInput(event) {
       if (event.target.dataset.part !== 'rd-search') return;
-      const value = event.target.value;
+      st.rounds.query = event.target.value;
+      st.rounds.limit = ROUND_ROWS;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { st.rounds.query = value; st.rounds.limit = ROUND_ROWS; updateRounds(); }, 140);
+      searchTimer = setTimeout(updateRounds, 140);
     }
     function onKeydown(event) {
       const t = event.target;
@@ -700,6 +710,7 @@
       },
       unmount() {
         destroyed = true;
+        clearTimeout(finishTimer);
         if (st.loader) { try { st.loader.cancel(); } catch { /* already stopped */ } }
         clearTimeout(searchTimer); clearTimeout(toastTimer); clearTimeout(resizeTimer); clearInterval(countdown);
         if (map) map.destroy();

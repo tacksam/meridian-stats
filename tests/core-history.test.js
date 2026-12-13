@@ -134,8 +134,7 @@ test('resume after an abort while reading games', async () => {
   const list = games('clsC000001', 'chgC000001', 'duelC00001', 'clsC000002');
   const {server, store: s, go} = setup(list);
   const controller = new AbortController();
-  server.respond = url => { if (server.gameCalls().length === 2 && url.includes('/api/')) controller.abort(); };
-  const paused = await go({signal: controller.signal});
+  const paused = await go({signal: controller.signal, report: p => { if (p.gamesChecked === 2) controller.abort(); }});
   assert.equal(paused.phase, 'paused');
   assert.equal(paused.error, '');
   assert.equal(paused.gamesChecked, 2);
@@ -155,8 +154,7 @@ test('resume after an abort while reading the feed continues from the saved page
   const list = games('clsD000001', 'clsD000002', 'clsD000003', 'clsD000004', 'clsD000005', 'clsD000006');
   const {server, go} = setup(list);
   const controller = new AbortController();
-  server.respond = () => { if (server.feedCalls().length === 2) controller.abort(); };
-  const paused = await go({signal: controller.signal});
+  const paused = await go({signal: controller.signal, report: p => { if (p.gamesFound === 4) controller.abort(); }});
   assert.equal(paused.phase, 'paused');
   assert.equal(paused.gamesFound, 4);
   assert.equal(server.gameCalls().length, 0);
@@ -279,20 +277,47 @@ test('unavailable games are skipped for good; failed games are tried again', asy
   assert.equal(second.gamesChecked, 3);
 });
 
-test('unfinished games are read again later without duplicating rows', async () => {
+test('an unfinished Classic game keeps its played rounds and is read again while recent', async () => {
   const {server, store: s, go} = setup(games('clsK000001'));
+  const recent = new Date(NOW - 3600000).toISOString();
   server.respond = (url) => {
     if (!url.endsWith('clsK000001')) return undefined;
-    const game = {...page('classic-game'), token: 'clsK000001', state: 'started'};
-    return response(200, game);
+    const base = page('classic-game');
+    return response(200, {...base, token: 'clsK000001', state: 'started', rounds: base.rounds.map(r => ({...r, startTime: recent}))});
   };
-  assert.equal((await go()).roundsAdded, ROWS.classic);
+  assert.equal((await go()).roundsAdded, ROWS.classic, 'guessed Classic rounds are final');
   server.respond = null;
   const again = await go();
-  assert.equal(again.roundsAdded, 0);
+  assert.equal(again.roundsAdded, 0, 'add-only: nothing duplicated');
   assert.equal(server.gameCalls().length, 2);
   assert.equal(await s.count(), ROWS.classic);
   // Now finished: never requested again.
+  await go();
+  assert.equal(server.gameCalls().length, 2);
+});
+
+test('an abandoned Classic game is not requested again', async () => {
+  const {server, go} = setup(games('clsK000002'));
+  const old = new Date(NOW - 10 * 86400000).toISOString();
+  server.respond = (url) => {
+    if (!url.endsWith('clsK000002')) return undefined;
+    const base = page('classic-game');
+    return response(200, {...base, token: 'clsK000002', state: 'started', rounds: base.rounds.map(r => ({...r, startTime: old}))});
+  };
+  await go();
+  await go();
+  assert.equal(server.gameCalls().length, 1);
+});
+
+test('a Duel in progress adds nothing until it has finished', async () => {
+  const {server, store: s, go} = setup(games('duelK00001'));
+  server.respond = (url) => {
+    if (!url.endsWith('duelK00001')) return undefined;
+    return response(200, {...page('duel-game'), gameId: 'duelK00001', status: 'Ongoing'});
+  };
+  assert.equal((await go()).roundsAdded, 0);
+  assert.equal(await s.count(), 0);
+  server.respond = null;
   await go();
   assert.equal(server.gameCalls().length, 2);
 });
@@ -305,4 +330,72 @@ test('a payload for another game counts as failed', async () => {
   assert.equal(result.phase, 'done');
   assert.equal(result.failed, 2);
   assert.equal(result.roundsAdded, 0);
+});
+
+test('abort during final lookup leaves the game retryable', async () => {
+  const {store: s, go} = setup(games('clsTest001'));
+  const ctrl = new AbortController();
+  const result = await go({signal: ctrl.signal, resolve: async () => { ctrl.abort(); return {countryCode: 'AU'}; }});
+  assert.equal(result.phase, 'paused');
+  assert.equal(await s.count(), 0);
+  assert.equal((await go()).roundsAdded, ROWS.classic);
+});
+
+test('failed storage or boundary download stops requests without marking a game done', async () => {
+  const {server, store: s, go} = setup(games('clsTest001', 'clsTest002'));
+  const add = s.addRows;
+  s.addRows = async () => { throw new Error('quota'); };
+  assert.equal((await go()).phase, 'error');
+  s.addRows = add;
+  assert.equal((await go({resolve: async () => { throw new Error('offline'); }})).phase, 'error');
+  assert.equal(server.gameCalls().length, 2);
+  assert.equal((await go()).roundsAdded, 2 * ROWS.classic);
+});
+
+test('feed detects cycles and repeated pages even with rotating cursors', async () => {
+  for (const rotate of [true, false]) {
+    const {server, go} = setup([]);
+    server.respond = url => {
+      if (!url.includes('/feed/')) return;
+      const n = server.feedCalls().length;
+      return response(200, {entries: [{type: 4, time: rotate ? 1 : n}], paginationToken: rotate ? 'p' + n : 'p' + n % 2});
+    };
+    assert.equal((await go()).phase, 'error');
+    assert.equal(server.feedCalls().length, rotate ? 2 : 3);
+  }
+});
+
+test('an empty completed feed can acquire games and a malformed page is retryable', async () => {
+  const {go, server} = setup([]);
+  await go();
+  server.games.push(...games('clsTest001'));
+  server.respond = url => url.includes('/feed/') ? response(200, {}) : undefined;
+  assert.equal((await go()).phase, 'error');
+  server.respond = null;
+  assert.equal((await go()).roundsAdded, ROWS.classic);
+});
+
+test('unsupported leading entries do not reset the resume cursor', async () => {
+  const {go, server, store: s} = setup(games('clsOld0001', 'clsOld0002', 'clsNew0001'));
+  await s.setState(history.STATE.feed, {games: [], token: 't2', complete: false});
+  assert.equal((await go()).roundsAdded, ROWS.classic);
+  assert.equal(server.feedCalls().length, 1);
+});
+
+test('pace spans restarts, invalid Retry-After falls back, fetch rejects redirects', async () => {
+  for (const bad of ['-1', '1.5', '9'.repeat(400)]) assert.equal(history.retryAt(bad, NOW), NOW + 60000);
+  const {go, server} = setup([]);
+  const opts = {paceMs: 400, request: (url, init) => {
+    assert.equal(init.redirect, 'error');
+    return server.request(url, init);
+  }};
+  await go(opts);
+  const waits = [];
+  await go({...opts, now: () => NOW + 10, wait: async ms => waits.push(ms)});
+  assert.deepEqual(waits, [390, 400]);
+});
+
+test('only type 7 groups and scalar game ids can enqueue requests', () => {
+  assert.deepEqual(history.feedGames([{type: 1, payload: {gameMode: 'Standard', gameToken: ['abc123']}},
+    {type: 4, payload: page('feed-page-1').entries}]), []);
 });

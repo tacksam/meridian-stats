@@ -19,7 +19,7 @@ function fakeRepo({skip = []} = {}) {
   write('package.json', JSON.stringify({version: '1.2.3'}));
   write('LICENSE', 'MIT License\r\n\r\nCopyright (c) test\r\n');
   const mod = name => `(function (root) {\r\n  (root.MeridianStats = root.MeridianStats || {}).order = [...(root.MeridianStats.order || []), ${JSON.stringify(name)}];\r\n  if (typeof module !== 'undefined' && module.exports) throw new Error('module leaked');\r\n})(typeof globalThis !== 'undefined' ? globalThis : this);\r\n`;
-  for (const f of ['core/stats-core.js', 'core/rows.js', 'core/resolver.js', 'core/store.js', 'core/history.js', 'app/z-last.js', 'app/A-first.js', 'app/b.js'])
+  for (const f of ['core/stats-core.js', 'core/rows.js', 'core/resolver.js', 'core/store.js', 'core/history.js', 'app/z-last.js', 'app/A-first.js', 'app/b.js', 'app/app-logic.js', 'app/app-map.js', 'app/app.js'])
     write(f, mod(f));
   write('app/app.css', '.ms-root { color: "red"; }\n');
   write('app/notes.txt', 'not bundled');
@@ -43,7 +43,7 @@ test('the bundle has the header, licence and files in contract order, and runs',
   vm.createContext(ctx);
   vm.runInContext(out, ctx);
   assert.deepEqual([...ctx.MeridianStats.order], ['core/stats-core.js', 'core/rows.js', 'core/resolver.js', 'core/store.js', 'core/history.js',
-    'app/A-first.js', 'app/b.js', 'app/z-last.js', 'userscript/main.js']);
+    'app/A-first.js', 'app/app-logic.js', 'app/app-map.js', 'app/app.js', 'app/b.js', 'app/z-last.js', 'userscript/main.js']);
   assert.deepEqual({...ctx.seen}, {owner: 'tacksam', tag: '1.2.3', css: '.ms-root { color: "red"; }\n'});
 });
 
@@ -53,7 +53,7 @@ test('the build is deterministic', () => {
 });
 
 test('missing files fail with a clear list, unless --allow-missing', () => {
-  const dir = fakeRepo({skip: ['core/rows.js', 'app/z-last.js', 'app/A-first.js', 'app/b.js', 'app/app.css']});
+  const dir = fakeRepo({skip: ['core/rows.js', 'app/z-last.js', 'app/A-first.js', 'app/b.js', 'app/app-logic.js', 'app/app-map.js', 'app/app.js', 'app/app.css']});
   assert.throws(() => build({root: dir}), err => {
     assert.deepEqual(err.missing, ['core/rows.js', 'app/*.js', 'app/app.css']);
     assert.match(err.message, /missing core\/rows\.js, app\/\*\.js, app\/app\.css/);
@@ -85,19 +85,48 @@ test('serve: paths stay inside the root', () => {
 
 test('serve: serves files, redirects / to the demo, 404s the rest', async () => {
   const server = createServer(REPO);
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  let request;
   try {
-    const pkg = await fetch(`${base}/package.json`);
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    request = (url, opts) => fetch(`http://127.0.0.1:${server.address().port}` + url, opts);
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    // Socket-restricted environments still exercise the real handler and file I/O.
+    request = (url, {method = 'GET'} = {}) => new Promise(resolve => {
+      let init;
+      server.emit('request', {url, method}, {
+        writeHead(status, headers) { init = {status, headers}; },
+        end(body) { resolve(new Response(body, init)); }
+      });
+    });
+  }
+  try {
+    const pkg = await request('/package.json');
     assert.equal(pkg.status, 200);
     assert.match(pkg.headers.get('content-type'), /application\/json/);
     assert.equal((await pkg.json()).name, 'meridian-stats');
-    const home = await fetch(`${base}/`, {redirect: 'manual'});
+    const home = await request('/', {redirect: 'manual'});
     assert.equal(home.status, 302);
     assert.equal(home.headers.get('location'), '/demo/');
-    assert.equal((await fetch(`${base}/nope.txt`)).status, 404);
-    assert.equal((await fetch(`${base}/package.json`, {method: 'POST'})).status, 405);
+    assert.equal((await request('/nope.txt')).status, 404);
+    assert.equal((await request('/package.json', {method: 'POST'})).status, 405);
   } finally {
-    server.close();
+    if (server.listening) server.close();
   }
+});
+
+test('full builds reject missing app helpers and invalid JavaScript', () => {
+  assert.throws(() => build({root: fakeRepo({skip: ['app/app-map.js']})}), /missing app\/app-map.js/);
+  const dir = fakeRepo();
+  fs.appendFileSync(path.join(dir, 'app/b.js'), 'const = ;');
+  assert.throws(() => build({root: dir}), SyntaxError);
+});
+
+test('the real full userscript runs and rebuilds byte for byte', () => {
+  const bundle = build(), ctx = {};
+  assert.equal(bundle, build());
+  vm.runInNewContext(bundle, ctx);
+  assert.equal(typeof ctx.MeridianStatsCore.prepare, 'function');
+  assert.equal(typeof ctx.MeridianStats.app.mount, 'function');
+  assert.equal(typeof ctx.MeridianStats.shell.createHost, 'function');
 });

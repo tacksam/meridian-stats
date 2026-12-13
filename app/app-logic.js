@@ -27,8 +27,10 @@
   const plural = (n, one, many = one + 's') => `${fmt(n)} ${n === 1 ? one : many}`;
   const sep = s => s.replace('Sept', 'Sep'); // en-GB writes "Sept"; every other month has three letters
   // Dates are written day-month-year with a short month, so they read the same everywhere.
-  function date(ms, opts = {}) {
-    if (!num(ms)) return '–';
+  const dayFormat = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+  function date(ms, opts) {
+    if (!num(ms) || Math.abs(ms) > 8640000000000000) return '–';
+    if (!opts) return sep(dayFormat.format(ms));
     return sep(new Date(ms).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', ...opts}));
   }
   function duration(ms) {
@@ -106,7 +108,10 @@
   }
   // Every word must match somewhere. "→" or ">" splits answer and guess:
   // "queensland > new south wales" finds that mix-up.
-  function search(rounds, query, countryName = c => c) {
+  // Prepared rounds are immutable for the life of a dataset.
+  const searchCache = new WeakMap();
+  const identity = c => c;
+  function search(rounds, query, countryName = identity) {
     const q = fold(query).trim();
     if (!q) return rounds;
     const arrow = q.split(/\s*(?:→|->|>)\s*/);
@@ -119,11 +124,18 @@
       });
     }
     const words = q.split(/\s+/);
-    return rounds.filter(r => { const t = searchText(r, countryName); return words.every(w => t.includes(w)); });
+    return rounds.filter(r => {
+      let entry = searchCache.get(r);
+      if (entry?.countryName !== countryName) {
+        entry = {countryName, text: searchText(r, countryName)};
+        searchCache.set(r, entry);
+      }
+      return words.every(w => entry.text.includes(w));
+    });
   }
   // Sort prepared rounds by a column; ties go newest first.
   function sortRounds(rounds, key = 'at', dir = 'desc') {
-    const val = r => key === 'score' ? r.score : key === 'distance' ? (r.distance ?? Infinity) : (r.at ?? 0);
+    const val = r => key === 'score' ? r.score : key === 'distance' ? (r.distance ?? (dir === 'asc' ? Infinity : -Infinity)) : (r.at ?? 0);
     const s = dir === 'asc' ? 1 : -1;
     return [...rounds].sort((a, b) => (val(a) - val(b)) * s || (b.at ?? 0) - (a.at ?? 0));
   }
@@ -132,14 +144,14 @@
 
   // Months for spans over about four months, weeks (from Monday, UTC) below that.
   function timeBuckets(from, to) {
-    if (!num(from) || !num(to) || to < from) return [];
+    if (!num(from) || !num(to) || to < from || Math.abs(from) > 8640000000000000 || Math.abs(to) > 8640000000000000) return [];
     const out = [];
     if (to - from > 120 * DAY) {
       const d = new Date(from);
       let y = d.getUTCFullYear(), m = d.getUTCMonth();
       for (;;) {
         const start = Date.UTC(y, m, 1), end = Date.UTC(y, m + 1, 1);
-        if (start > to) break;
+        if (!num(start) || start > to) break;
         out.push({start, end, label: sep(new Date(start).toLocaleDateString('en-GB', {month: 'short', year: 'numeric', timeZone: 'UTC'})),
           short: sep(new Date(start).toLocaleDateString('en-GB', {month: 'short', timeZone: 'UTC'}))});
         if (++m > 11) { m = 0; y++; }
@@ -188,9 +200,13 @@
     'actualCoordinates', 'guessedCoordinates', 'actualCode', 'guessedCode', 'actualRegion', 'guessedRegion',
     'distance', 'score', 'scoreObserved', 'noGuess', 'playedAt', 'timeSpentMs', 'panoramaId', 'heading', 'pitch', 'zoom',
     'challengeId', 'damage', 'opponent', 'source'];
+  // Also protect exports from unexpected account fields on older or imported rows.
+  const privateField = /^(?:(?:account|user|player|viewer|opponent|team)(?:id|name|nick|nickname)?|nick(?:name)?|email|avatar)$/i;
+  const exportField = (key, value) => (key !== 'opponent' && privateField.test(key)) ? undefined : value;
   // One level of objects or more, flattened with dots: actualCoordinates.lat.
   function flatten(value, prefix = '', out = {}) {
     for (const [k, v] of Object.entries(value || {})) {
+      if (exportField(k, v) === undefined) continue;
       const key = prefix ? `${prefix}.${k}` : k;
       if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, key, out);
       else out[key] = v;
@@ -209,20 +225,23 @@
   // formula (=, +, -, @ at the start) gets a leading apostrophe.
   function csvCell(v) {
     if (v == null) return '';
-    if (Array.isArray(v)) v = JSON.stringify(v);
+    if (Array.isArray(v)) v = JSON.stringify(v, exportField);
     let s = typeof v === 'string' ? v : String(v);
-    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (typeof v === 'string') {
+      if (/^[\s\x00-\x1f\u200b]*[=+\-@＝＋－＠\t\r\n]/.test(s)) s = `'${s}`;
+    }
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
   function toCSV(rows) {
     const flat = (rows || []).map(r => flatten(r));
     const columns = flat.length ? csvColumns(flat) : FIELDS.filter(f => !['rules', 'actualCoordinates', 'guessedCoordinates', 'opponent'].includes(f));
-    const lines = [columns.join(',')];
+    const lines = [columns.map(csvCell).join(',')];
     for (const f of flat) lines.push(columns.map(c => csvCell(f[c])).join(','));
     return lines.join('\r\n') + '\r\n';
   }
-  // JSON export writes the rows unchanged.
-  const toJSON = rows => JSON.stringify(rows || [], null, 2) + '\n';
+  // Unicode escapes round-trip as the original text, even for closing script tags.
+  const toJSON = rows => JSON.stringify(rows || [], exportField, 2)
+    .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') + '\n';
   function exportName(ext, now = Date.now()) {
     return `meridian-stats-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
   }

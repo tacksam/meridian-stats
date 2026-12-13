@@ -61,3 +61,32 @@ for (const [name, make, skip] of kinds) {
 nodeTest('open() needs IndexedDB', {skip: hasIDB && 'IndexedDB available'}, async () => {
   await assert.rejects(store.open(), /IndexedDB is not available/);
 });
+
+nodeTest('IndexedDB tolerates duplicate keys only, never a quota failure', async t => {
+  const old = globalThis.indexedDB;
+  t.after(() => { if (old) globalThis.indexedDB = old; else delete globalThis.indexedDB; });
+  let failure;
+  globalThis.indexedDB = {open() {
+    const req = {result: {transaction() {
+      const tx = {objectStore: () => ({add() {
+        const add = {error: new Error('write failed')};
+        add.error.name = failure;
+        queueMicrotask(() => {
+          let prevented = false;
+          add.onerror({preventDefault() { prevented = true; }, stopPropagation() {}});
+          if (prevented) tx.oncomplete();
+          else { tx.error = add.error; tx.onabort(); }
+        });
+        return add;
+      }})};
+      return tx;
+    }}};
+    queueMicrotask(() => req.onsuccess());
+    return req;
+  }};
+  const s = await store.open();
+  failure = 'ConstraintError';
+  assert.equal(await s.addRows([row('a_1')]), 0);
+  failure = 'QuotaExceededError';
+  await assert.rejects(s.addRows([row('a_1')]), {name: failure});
+});

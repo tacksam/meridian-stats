@@ -261,3 +261,77 @@ test('clear cancels loading and empties the store', async () => {
   assert.equal(signal.aborted, true);
   assert.equal((await host.rows()).length, 0);
 });
+
+test('nested and encoded routes close synchronously, and stopped hooks stay stopped', () => {
+  const {win, shell, api} = load();
+  for (const route of ['/zh-Hant//%67ame/a', '/en/play/x', '/daily-challenge/x', '/ranked/duels/a', '/country-streak/x'])
+    assert.ok(api.isGameRoute(route), route);
+  shell.open();
+  win.history.replaceState({}, '', '/play/a');
+  assert.equal(overlay(win), undefined);
+  shell.stop();
+  win.history.pushState({}, '', '/');
+  win.flush();
+  assert.equal(launcher(win), undefined);
+});
+
+test('DOM-only rounds remove the overlay at mutation delivery', () => {
+  const {win, shell, api} = load();
+  shell.stop();
+  let notify;
+  win.MutationObserver = class { constructor(cb) { notify = cb; } observe() {} disconnect() {} };
+  const next = api.createShell(win);
+  next.start();
+  next.open();
+  win.document.gameDom = true;
+  notify();
+  assert.equal(overlay(win), undefined);
+  assert.equal(launcher(win), undefined);
+});
+
+test('navigation cancels anonymous CDN downloads and late cache reads', async () => {
+  const store = fakeStore(), calls = [];
+  let aborted = 0;
+  const {win, shell} = load({MeridianStats: {store: {open: async () => store}},
+    xhr: req => { calls.push(req); return {abort() { aborted++; }}; }});
+  shell.open();
+  const host = shell.host();
+  const pending = [host.sample(), host.boundaries('regions')];
+  await tick();
+  pending.push(host.boundaries('countries'));
+  win.history.pushState({}, '', '/game/a');
+  await Promise.all(pending.map(p => assert.rejects(p, {name: 'AbortError'})));
+  assert.equal(aborted, 2);
+  assert.equal(calls.length, 2);
+  for (const req of calls) {
+    assert.ok(req.anonymous && req.redirect === 'error');
+    assert.equal(new URL(req.url).host, 'cdn.jsdelivr.net');
+    req.onload({status: 200, responseText: '{}'});
+  }
+  assert.equal(store.state.size, 0);
+});
+
+test('duplicate loads share a job and a missed route hook cannot send the next request', async () => {
+  let runs = 0, opts, sent = 0;
+  const {win, shell} = load({fetch: () => sent++, MeridianStats: {store: {open: fakeStore}, resolver: {create: () => ({})},
+    history: {run(o) { runs++; opts = o; return new Promise(() => {}); }}}});
+  shell.open();
+  const host = shell.host();
+  host.load(); host.load();
+  await tick();
+  assert.equal(runs, 1);
+  win.location.pathname = '/duels/a';
+  await assert.rejects(opts.request('https://www.geoguessr.com/api/v3/profiles'), {name: 'AbortError'});
+  assert.equal(sent, 0);
+});
+
+test('region cache stores wire text and a cache quota failure is nonfatal', async () => {
+  const store = fakeStore();
+  const raw = fs.readFileSync(path.join(__dirname, '../data/regions.geojson'), 'utf8');
+  const {shell} = load({MeridianStats: {store: {open: async () => store}}, xhr: req => req.onload({status: 200, responseText: raw})});
+  shell.open();
+  const regions = await shell.host().boundaries('regions');
+  assert.equal(store.state.get('boundaries:regions@9.9.9'), raw);
+  store.setState = async () => { throw new Error('quota'); };
+  assert.equal((await shell.host().boundaries('countries')).features.length, regions.features.length);
+});

@@ -108,7 +108,7 @@ test('rounds sort by date, score or distance', () => {
   const rounds = S.prepare([row({score: 100, distance: 5e6}), row({score: 5000, distance: 10}), row({score: 2500, distance: null, noGuess: true})]).rounds;
   assert.deepEqual(L.sortRounds(rounds).map(r => r.score), [2500, 5000, 100]);
   assert.deepEqual(L.sortRounds(rounds, 'score', 'asc').map(r => r.score), [100, 2500, 5000]);
-  assert.deepEqual(L.sortRounds(rounds, 'distance', 'desc').map(r => r.score), [2500, 100, 5000]);
+  assert.deepEqual(L.sortRounds(rounds, 'distance', 'desc').map(r => r.score), [100, 5000, 2500]);
 });
 
 test('time buckets: months for long spans, weeks from Monday for short ones', () => {
@@ -171,4 +171,35 @@ test('map helpers: bounds with margin and diverging colours', () => {
   assert.equal(M.excessColor(5000, 1), 'rgba(240,102,86,1)');
   assert.equal(M.excessColor(0, 0.5), 'rgba(104,112,124,0.5)');
   assert.equal(M.lossColor(0, 1), 'rgba(56,189,148,1)');
+});
+
+test('20k prepared rounds reuse search text and respect a different name provider', () => {
+  const data = S.prepare(Array.from({length: 20000}, () => row()));
+  let calls = 0;
+  const name = () => { calls++; return 'Example'; };
+  assert.equal(L.search(data.rounds, 'example', name).length, 20000);
+  const initial = calls;
+  assert.equal(L.search(data.rounds, 'example queensland', name).length, 20000);
+  assert.equal(calls, initial);
+  assert.equal(L.search(data.rounds, 'example', S.countryName).length, 0);
+  assert.equal(L.sortRounds(data.rounds)[0].id, data.rounds.at(-1).id);
+});
+
+test('invalid finite dates cannot trap the monthly trend in an endless loop', () => {
+  assert.deepEqual(L.timeBuckets(1, 1e20), []);
+  assert.equal(L.date(1e20), '–');
+});
+
+test('map ignores partial points, fits polar pins and cancels queued loads on destroy', async () => {
+  const b = M.bounds([{lat: 89, lng: 1}, {lat: -40}]);
+  assert.ok(b.n >= 89 && b.s < 89 && b.w < 1 && b.e > 1);
+  let loads = 0, dots = 0;
+  const ctx = {setTransform() {}, fillRect() {}, beginPath() {}, arc() { dots++; }, fill() {}};
+  const canvas = {isConnected: true, style: {}, getContext: () => ctx, addEventListener() {}, removeEventListener() {}};
+  const map = M.create({canvas, boundaries() { loads++; }});
+  map.draw({style: 'dots', rounds: [...Array(20000).fill({lat: 89, lng: 1, lost: 500}), {lat: -40}]});
+  map.destroy();
+  await Promise.resolve();
+  assert.equal(loads, 0);
+  assert.equal(dots, 20000);
 });

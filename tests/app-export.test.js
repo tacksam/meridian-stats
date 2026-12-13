@@ -75,3 +75,25 @@ test('CSV of no rows still has a header; file names carry the date', () => {
   assert.match(L.toCSV([]), /^schema,id,gameId,/);
   assert.equal(L.exportName('csv', Date.UTC(2026, 11, 13, 10)), 'meridian-stats-2026-12-13.csv');
 });
+
+test('hostile map and region strings stay inert in exports and JSON round-trips', () => {
+  const row = {...base, mapName: '</script><img src=x onerror="bad()">', actualRegion: '<svg/onload=bad()>'};
+  assert.doesNotMatch(L.toJSON([row]), /[<>]/);
+  // CSV keeps the text as it is: spreadsheets do not run HTML, only formulas are neutralised.
+  assert.match(L.toCSV([row]), /<\/script>/);
+  assert.deepEqual(JSON.parse(L.toJSON([row])), [row]);
+});
+
+test('formula guards handle whitespace, control prefixes, fullwidth operators and headers', () => {
+  for (const s of ['  =123', '\n+1', '\uFEFF@foo', '\0-1', '＝1', '\ttext']) {
+    const [header, line] = parse(L.toCSV([{[s]: s}]));
+    assert.deepEqual(header, ["'" + s]);
+    assert.deepEqual(line, header);
+  }
+});
+
+test('unexpected account fields stay out of JSON and CSV', () => {
+  const row = {...base, nick: 'private', userId: 'private', opponent: {score: 500, playerId: 'private', nickname: 'private'}};
+  for (const out of [L.toCSV([row]), L.toJSON([row])]) assert.doesNotMatch(out, /private/);
+  assert.deepEqual(JSON.parse(L.toJSON([row]))[0].opponent, {score: 500});
+});

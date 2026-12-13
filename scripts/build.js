@@ -16,6 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const REPO_OWNER = 'tacksam';
 const OUT = 'dist/meridian-stats.user.js';
 const CORE = ['core/stats-core.js', 'core/rows.js', 'core/resolver.js', 'core/store.js', 'core/history.js'];
+const APP = ['app/app-logic.js', 'app/app-map.js', 'app/app.js'];
 const CSS = 'app/app.css';
 const MAIN = 'userscript/main.js';
 
@@ -65,7 +66,7 @@ function build({root = ROOT, allowMissing = false} = {}) {
 
   const list = inputs(root);
   const exists = f => fs.existsSync(path.join(root, f));
-  const missing = [...CORE.filter(f => !exists(f)), ...(list.app.length ? [] : ['app/*.js']),
+  const missing = [...CORE.filter(f => !exists(f)), ...(list.app.length ? APP.filter(f => !list.app.includes(f)) : ['app/*.js']),
     ...[list.css, list.main].filter(f => !exists(f))];
   if (missing.length && !allowMissing) {
     const err = new Error(`Cannot build: missing ${missing.join(', ')}.\n` +
@@ -85,7 +86,7 @@ function build({root = ROOT, allowMissing = false} = {}) {
     part(list.main)
   ].join('\n');
 
-  return `${header(version)}
+  const bundle = `${header(version)}
 /*
 ${license}
 */
@@ -100,6 +101,8 @@ const DATA_TAG = ${JSON.stringify(version)};
 ${body}
 })();
 `;
+  new (require('node:vm').Script)(bundle, {filename: OUT});
+  return bundle;
 }
 
 module.exports = {build, inputs, header, REPO_OWNER, OUT};
