@@ -37,7 +37,22 @@
     catch { return false; }
   }
 
-  // ---- Boundaries (GM_xmlhttpRequest from jsDelivr, cached in the store) ----
+  // ---- Boundaries (from jsDelivr, cached in the store) ----
+
+  // The script runs in the page (@grant none), the same in every browser and
+  // manager, so public files come with a plain cross-origin fetch: no cookies,
+  // no redirects. It answers like GM_xmlhttpRequest (onload/onerror/ontimeout).
+  function fetchXhr(fetchFn) {
+    return req => {
+      const ctrl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, req.timeout || 60000);
+      Promise.resolve().then(() => fetchFn(req.url, {method: 'GET', credentials: 'omit', redirect: 'error', signal: ctrl.signal}))
+        .then(async res => { const text = await res.text(); clearTimeout(timer); req.onload({status: res.status, responseText: text}); })
+        .catch(() => { clearTimeout(timer); if (timedOut) req.ontimeout?.(); else if (!ctrl.signal.aborted) req.onerror?.(); });
+      return {abort: () => { clearTimeout(timer); ctrl.abort(); }};
+    };
+  }
 
   async function gmGetJson(url, xhr, signal, cache) {
     signal.throwIfAborted();
@@ -45,7 +60,7 @@
     return new Promise((resolve, reject) => {
       cancel = () => { reject(signal.reason); handle?.abort?.(); };
       signal.addEventListener('abort', cancel, {once: true});
-      if (typeof xhr !== 'function') { reject(new Error('GM_xmlhttpRequest is not available')); return; }
+      if (typeof xhr !== 'function') { reject(new Error('No way to download files')); return; }
       handle = xhr({method: 'GET', anonymous: true, redirect: 'error', url, responseType: 'text', timeout: 60000,
         onload: res => {
           if (signal.aborted) return;
@@ -181,7 +196,7 @@
 
     function makeHost() {
       return createHost({MS: ms, win, fetch: options.fetch || ((...a) => win.fetch(...a)),
-        xhr: options.xhr || (typeof GM_xmlhttpRequest !== 'undefined' ? GM_xmlhttpRequest : undefined), onClose: close});
+        xhr: options.xhr || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : fetchXhr((...a) => win.fetch(...a))), onClose: close});
     }
 
     function showButton() {
@@ -295,7 +310,7 @@
       host: () => host, mounted: () => mounted};
   }
 
-  const api = {isGameRoute, inGame, createHost, createShell, GAME_SEGMENTS, DATA_BASE};
+  const api = {isGameRoute, inGame, createHost, createShell, fetchXhr, GAME_SEGMENTS, DATA_BASE};
   MS.shell = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 

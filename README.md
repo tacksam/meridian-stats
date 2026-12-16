@@ -19,6 +19,8 @@ Everything runs in your browser. There is no server, no account and no analytics
 
 ## Install in 3 steps
 
+Works the same in Firefox and Chrome. To use it with Meridian Map Tools, see [the simple setup](https://github.com/tacksam/meridian-map-tools/blob/main/SETUP.md).
+
 1. Install a userscript manager: [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) (Chrome, Firefox, Edge, Safari).
 2. Open the latest [`meridian-stats.user.js`](https://github.com/tacksam/meridian-stats/releases/latest/download/meridian-stats.user.js) and click **Install**.
 3. Go to [geoguessr.com](https://www.geoguessr.com/) while signed in, click the small **Meridian** button in the bottom-left corner, and choose **Load my history**.

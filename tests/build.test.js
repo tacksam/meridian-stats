@@ -31,8 +31,8 @@ test('the bundle has the header, licence and files in contract order, and runs',
   const dir = fakeRepo();
   const out = build({root: dir});
   assert.match(out, /^\/\/ ==UserScript==\n/);
-  for (const line of ['@version      1.2.3', '@match        https://www.geoguessr.com/*', '@grant        GM_xmlhttpRequest',
-    '@connect      cdn.jsdelivr.net', '@noframes', '@run-at       document-idle', '@license      MIT', '@downloadURL', '@updateURL'])
+  for (const line of ['@version      1.2.3', '@match        https://www.geoguessr.com/*', '@grant        none',
+    '@inject-into  page', '@noframes', '@run-at       document-idle', '@license      MIT', '@downloadURL', '@updateURL'])
     assert.ok(out.includes(`// ${line}`), line);
   assert.ok(out.includes('Copyright (c) test'));
   assert.ok(!out.includes('\r'), 'LF only');

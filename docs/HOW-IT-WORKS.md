@@ -33,7 +33,7 @@ flowchart LR
   History --> Rows
   Rows --> Resolver
   Resolver -- "load(name)" --> Shell
-  Shell -- "GM_xmlhttpRequest (once)" --> CDN
+  Shell -- "fetch, no cookies (once)" --> CDN
   History -- "addRows, progress" --> Store
   Shell -- "boundary cache" --> Store
   App -- "rows" --> Stats
@@ -48,7 +48,7 @@ The app never touches GeoGuessr or IndexedDB directly. It receives a **host** ob
 | `rows()` | `store.allRows()` | in-memory store |
 | `load({onProgress})` | `history.run(...)` with an `AbortController` | `null` |
 | `sample()` | sample rows from jsDelivr | local sample file |
-| `boundaries(name)` | jsDelivr via `GM_xmlhttpRequest`, cached in the store | local `data/` |
+| `boundaries(name)` | jsDelivr via a plain `fetch`, cached in the store | local `data/` |
 | `clear()` | cancel loading, clear the store | clear memory |
 | `close()` | close the overlay | absent |
 
@@ -161,7 +161,7 @@ Node's built-in test runner, no dependencies:
 - **Stats core**: rows in the documented format go through `prepare`, `findings` and friends.
 - **Data modules**: history paging, 429/401 handling, resuming, Duels guess selection and point-in-polygon, all against **synthetic fixtures** under `tests/fixtures/` (invented tokens and coordinates; no real account data in the repository).
 - **App**: rendering against an in-memory store and sample rows.
-- **Shell** (`tests/userscript-main.test.js`): loads `userscript/main.js` in a `vm` context with a small fake DOM and fake modules, and checks the route rules, that a game route via `pushState` or `popstate` closes the overlay and aborts loading, Escape, the Shadow DOM and CSS, and that boundaries are fetched once with `GM_xmlhttpRequest` and then read from the store.
+- **Shell** (`tests/userscript-main.test.js`): loads `userscript/main.js` in a `vm` context with a small fake DOM and fake modules, and checks the route rules, that a game route via `pushState` or `popstate` closes the overlay and aborts loading, Escape, the Shadow DOM and CSS, and that boundaries are fetched once (with a plain cookie-less `fetch` when there is no manager API) and then read from the store.
 - **Build** (`tests/build.test.js`): contract order, header, deterministic output, clear errors for missing modules, and the bundle passing `node --check`. The static server is tested for path traversal.
 
 CI (GitHub Actions, Node 22) runs the tests, builds, checks the bundle, rebuilds and compares the bytes.

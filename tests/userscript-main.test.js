@@ -212,6 +212,20 @@ test('boundaries come from jsDelivr via GM_xmlhttpRequest once, then from the st
   assert.ok(shell);
 });
 
+test('without a manager API, boundaries come with a plain fetch: no cookies, no redirects', async () => {
+  const store = fakeStore(), calls = [];
+  const fetch = async (url, init) => { calls.push([url, init]); return {status: 200, text: async () => '{"type":"FeatureCollection","features":[]}'}; };
+  const {win} = load({MeridianStats: {store: {open: async () => store}}});
+  const host = win.MeridianStats.shell.createHost({MS: win.MeridianStats, xhr: win.MeridianStats.shell.fetchXhr(fetch), fetch: async () => ({}), win});
+  assert.equal((await host.boundaries('countries')).type, 'FeatureCollection');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'https://cdn.jsdelivr.net/gh/owner-x/meridian-stats@9.9.9/data/countries.geojson');
+  assert.equal(calls[0][1].credentials, 'omit');
+  assert.equal(calls[0][1].redirect, 'error');
+  const failing = win.MeridianStats.shell.createHost({MS: win.MeridianStats, xhr: win.MeridianStats.shell.fetchXhr(async () => { throw new Error('offline'); }), fetch: async () => ({}), win});
+  await assert.rejects(failing.boundaries('regions'), /Network error/);
+});
+
 test('a failed boundaries download is retried next time', async () => {
   const store = fakeStore();
   let fail = true;
