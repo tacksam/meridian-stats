@@ -35,6 +35,7 @@ One row is **one round as the player played it**.
 Rules for builders:
 - Never invent a value. Unknown is `null` or `""` as above.
 - A row needs `id`, `actualCoordinates`, `actualCode` and a numeric `score`; otherwise it is dropped (counted as skipped).
+- A Duel round with no guess entry for the player has no score, so it is dropped. A Classic round that timed out has a score of 0, so it is kept with `noGuess: true`.
 - Rows are **add-only**: a row already in the store is never overwritten.
 - No account data goes in a row: no player id, nickname, email or avatar. The viewer's id is only used in memory to pick their own guesses in Duels.
 

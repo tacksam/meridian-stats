@@ -11,11 +11,11 @@ Everything runs in your browser. There is no server, no account and no analytics
 
 ## Screenshots
 
-<!-- Screenshots are added at release time from the demo (npm run demo) with sample data. -->
+Taken from the demo, with sample data from an invented player.
 
 | Overview | Mistakes | Rounds |
 | --- | --- | --- |
-| _screenshot: overview_ | _screenshot: mistakes_ | _screenshot: rounds_ |
+| [![Overview: average score, right-country rate, weakest and best places, and a trend over time](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Mistakes: a map of Australia coloured by points lost against usual, with ranked mix-ups below](docs/screenshots/mistakes.png)](docs/screenshots/mistakes.png) | [![Rounds: a searchable table of rounds with answer, guess, distance and score](docs/screenshots/rounds.png)](docs/screenshots/rounds.png) |
 
 ## Install in 3 steps
 
@@ -29,8 +29,8 @@ The first load reads your games one at a time, so a long history can take a whil
 
 ## What you get
 
-- **Overview**: rounds loaded, points lost per round, right-country rate, and how these change by map type, game mode and time limit.
-- **Mistakes**: the places that cost you more than your own usual, and the mix-ups (answer → what you guessed) ranked by points lost. Each one shows its round count and the splits that change it.
+- **Overview**: average score, right-country rate and median distance, your weakest and best places against your usual, and a trend over time, for all modes or one.
+- **Mistakes**: filter by game mode, map type, time limit and period. See a map of where you lose points, the places that cost you more than your own usual, and the mix-ups (answer → what you guessed) ranked by points lost. Each one shows its round count and the splits that change it.
 - **Rounds**: every round, searchable, with a link to view the location on Google Maps, and **Export JSON / CSV**.
 - **Settings**: delete all stored data.
 
@@ -66,6 +66,8 @@ Supported: classic standard games, challenges and solo Duels. Other modes are sk
 **Why is the first load slow?** Each game is one request, and the script waits between requests on purpose. Hundreds of games take minutes; you can close the window and resume later.
 
 **Why don't I see party, Battle Royale or team games?** Only classic standard games, challenges and solo Duels have the per-round data the stats need.
+
+**Are missed rounds counted?** In classic games, yes, as 0 points. In Duels, a round where GeoGuessr has no guess from you has no score to read, so it is left out. Your Duel averages can look slightly better than your games did.
 
 **Where do region names come from?** From [Natural Earth](https://www.naturalearthdata.com/) first-level boundaries, looked up in your browser. Borders are simplified, so a pin within a few hundred metres of a border can land on the other side.
 

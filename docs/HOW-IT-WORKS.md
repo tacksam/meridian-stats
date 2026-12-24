@@ -60,7 +60,7 @@ The build ([scripts/build.js](../scripts/build.js)) concatenates the modules in 
 
 1. **Open.** On a non-game page the shell shows a small **Meridian** button. Clicking it creates a full-screen overlay in a Shadow DOM (so GeoGuessr's styles and ours never mix), injects the CSS, and mounts the app with the host.
 2. **Load.** `history.run` reads the viewer's id (kept in memory), then the private feed newest-first, 50 entries a page. It keeps classic standard games, challenges and solo Duels, including entries grouped under one feed item.
-3. **Games to rows.** For each new game, one request fetches the rounds. `rows.js` turns them into schema-1 rows: one row per round as the player played it, with the answer and guess, score, distance, map, rules and, for Duels, the score difference and the opponent's guess. Values that are not in the API are `null` or `""`, never guessed.
+3. **Games to rows.** For each new game, one request fetches the rounds. `rows.js` turns them into schema-1 rows: one row per round as the player played it, with the answer and guess, score, distance, map, rules and, for Duels, the score difference and the opponent's guess. Values that are not in the API are `null` or `""`, never guessed. A Duel round where GeoGuessr has no guess entry for the player has no score, so it is left out and Duel averages can look slightly better than the games did; the app says so on Overview and in Settings. A Classic round that timed out counts as 0 points.
 4. **Places.** Countries come from GeoGuessr's own code when it gives one. Otherwise, and for every region, `resolver.js` runs point-in-polygon against Natural Earth boundaries (ray casting over rings, holes respected, bounding boxes to skip most polygons). A pin in the sea takes the nearest country within 25 km. Region boundaries are only downloaded the first time a region is needed.
 5. **Store.** Rows go into IndexedDB, add-only by id, so loading twice never duplicates or overwrites a round. Progress (which games were checked, where the feed was) is saved as it goes, so closing the tab loses nothing, and later loads stop at the first game already seen.
 6. **Stats.** The app passes all rows to `stats-core.prepare` once, narrows them with `select` for the chosen filters, and renders `measure`, `places`, `mixups`, `findings` and `nearby`. Every number carries its round ids, so any figure can be opened as the list of rounds behind it.
@@ -160,9 +160,12 @@ Node's built-in test runner, no dependencies:
 
 - **Stats core**: rows in the documented format go through `prepare`, `findings` and friends.
 - **Data modules**: history paging, 429/401 handling, resuming, Duels guess selection and point-in-polygon, all against **synthetic fixtures** under `tests/fixtures/` (invented tokens and coordinates; no real account data in the repository).
-- **App**: rendering against an in-memory store and sample rows.
+- **App logic**: filters, search, trends, progress text, exports and the map's helpers, as pure functions.
+- **App rendering** (`tests/app-render.test.js`): mounts the real `app/app.js` on a small test DOM (`tests/helpers/dom.js`) with the in-memory store and the sample rows. It opens every tab, filters rounds, deletes the data, and runs the real history loader into the Loading screen, including a 429. Layout, CSS and the canvas map are not covered; those are checked by eye in the demo.
 - **Shell** (`tests/userscript-main.test.js`): loads `userscript/main.js` in a `vm` context with a small fake DOM and fake modules, and checks the route rules, that a game route via `pushState` or `popstate` closes the overlay and aborts loading, Escape, the Shadow DOM and CSS, and that boundaries are fetched once (with a plain cookie-less `fetch` when there is no manager API) and then read from the store.
 - **Build** (`tests/build.test.js`): contract order, header, deterministic output, clear errors for missing modules, and the bundle passing `node --check`. The static server is tested for path traversal.
+
+Node has no IndexedDB, so the IndexedDB store tests are skipped, in CI too. The same tests run against the in-memory store with the same API; the IndexedDB version was checked by hand in a browser.
 
 CI (GitHub Actions, Node 22) runs the tests, builds, checks the bundle, rebuilds and compares the bytes.
 

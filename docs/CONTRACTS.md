@@ -47,9 +47,11 @@ Until the other tracks are merged, write against these contracts with small loca
 - `run({request, store, resolve, report, signal, paceMs = 400, now, wait}) → Promise<Progress>`.
   - `request(url, init)` is fetch-compatible; the caller supplies credentials. Only these endpoints: `/api/v3/profiles` (the viewer's id, kept in memory only), `/api/v4/feed/private?count=50&paginationToken=…`, the game endpoints above.
   - Reads the feed newest-first, remembers progress in `store` state so a closed tab resumes, and on later runs reads only new games.
-  - Polite: one request at a time, `paceMs` between requests, on HTTP 429 stops and returns `retryAfter` (from `Retry-After`, else 60 s), on 401 returns a "sign in" error.
+  - Polite: one request at a time, `paceMs` between requests, on HTTP 429 stops and returns `retryAfter` (now plus the `Retry-After` header, else plus 60 s), on 401 returns a "sign in" error.
   - Never runs during a game: the caller aborts `signal` when a game page opens.
 - `Progress`: `{phase: 'profile'|'feed'|'games'|'done'|'paused'|'error', gamesFound, gamesChecked, roundsAdded, skipped, failed, retryAfter, error}`; `report(progress)` is called after each step.
+  - `retryAfter` is a **time in ms since 1970**, not a number of seconds: GeoGuessr should not be asked again before it. 0 when there is no wait, for example when the player stopped the run. Seconds left: `Math.ceil((retryAfter - Date.now()) / 1000)`.
+  - `skipped` counts rounds dropped by the row rules plus games GeoGuessr no longer serves; `failed` counts games that will be tried again next run.
 - Feed parsing: entries of `type` 1 (classic, `payload.gameMode === 'Standard'`, `gameToken`), 2 (challenge, `challengeToken`), and 6/9/11 (Duels, `payload.gameMode === 'Duels'`, `gameId`); grouped entries (type 7) carry an array payload (JSON string). Other modes are ignored.
 
 Tests use synthetic fixtures under `tests/fixtures/` only: invented tokens, invented coordinates, no real account data.
