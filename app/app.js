@@ -259,7 +259,7 @@
           <div class="ms-card-head"><h3 id="${uid}-trend">Over time</h3>${segmented('ov-metric', [{key: 'score', label: 'Average score'}, {key: 'right', label: 'Right country'}], o.metric, 'Measure')}</div>
           <div data-part="trend" class="ms-trend"></div>
         </section>
-        <p class="ms-footnote">“Usual” is your own average in the same mode, type of map and time limit. A place is listed once it has ${fmt(data.thresholds.placeMinRounds)} rounds. Click a place to see its rounds.</p>`;
+        <p class="ms-footnote">“Usual” is your own average in the same mode, type of map and time limit. A place is listed once it has ${fmt(data.thresholds.placeMinRounds)} rounds. Click a place to see its rounds.${modes.some(x => x.key === 'duel') && o.mode !== 'single' ? ' Duel rounds where GeoGuessr has no score for you are not counted.' : ''}</p>`;
       st.bw = bw;
       renderTrend(data);
     }
@@ -550,6 +550,7 @@
             <div><dt>Against usual</dt><dd>Points lost per round minus your usual for those rounds. Negative is better than usual.</dd></div>
             <div><dt>Places</dt><dd>Countries, or regions for a country with ${fmt(t.regionLevelMinRounds)}+ rounds in the chosen set. A place is listed from ${fmt(t.placeMinRounds)} rounds.</dd></div>
             <div><dt>Findings</dt><dd>Shown when a place costs at least ${fmt(t.placeMinExcess)} points per round more than usual, clearly beyond chance, or a mix-up happens ${fmt(t.mixupMinRounds)}+ times. Every finding lists its round count and opens the rounds behind it.</dd></div>
+            <div><dt>Missed Duel rounds</dt><dd>When GeoGuessr has no guess or score from you for a Duel round, that round is left out, so your Duel averages can look a little better than your games did. Classic rounds you missed count as 0 points.</dd></div>
             <div><dt>Short time limits</dt><dd>${fmt(t.rushedSeconds)} seconds or less per round.</dd></div>
           </dl>
           <p class="ms-muted">Meridian Stats shows evidence from your own rounds. It does not tell you what to study.</p>
